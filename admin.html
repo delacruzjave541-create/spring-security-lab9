@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Panel — ShopSecure</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #0f1117; color: #e2e8f0; min-height: 100vh;
+    }
+
+    nav {
+      background: #1a1d27; border-bottom: 1px solid #2d3148;
+      padding: 1rem 2rem; display: flex; align-items: center; gap: 1rem;
+    }
+    .nav-logo { font-size: 1.25rem; font-weight: 700; color: #ff6c8a; flex: 1; }
+    .nav-btn {
+      background: #2d3148; border: 1px solid #3d4168; color: #e2e8f0;
+      border-radius: 8px; padding: 0.4rem 1rem; font-size: 0.875rem;
+      cursor: pointer; text-decoration: none;
+    }
+    .nav-btn:hover { background: #3d4168; }
+    .nav-btn.danger { color: #ff8080; border-color: #6b2222; }
+
+    main { max-width: 1000px; margin: 0 auto; padding: 2rem 1.5rem; }
+
+    /* ── Section titles ── */
+    .section-title {
+      font-size: 1.1rem; font-weight: 600; color: #ff6c8a;
+      margin: 2rem 0 1rem; padding-bottom: 0.5rem;
+      border-bottom: 1px solid #2d3148;
+    }
+
+    /* ── Add Product Form ── */
+    .form-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem 1rem;
+      background: #1a1d27; border: 1px solid #2d3148;
+      border-radius: 12px; padding: 1.5rem;
+    }
+    .form-group { display: flex; flex-direction: column; gap: 0.375rem; }
+    .form-group.full { grid-column: 1 / -1; }
+    label { font-size: 0.8125rem; color: #a0a8c0; }
+    input[type="text"], input[type="number"], textarea {
+      background: #0f1117; border: 1px solid #2d3148;
+      border-radius: 8px; padding: 0.5625rem 0.75rem;
+      color: #e2e8f0; font-size: 0.9rem; outline: none;
+      transition: border-color 0.2s;
+    }
+    input:focus, textarea:focus { border-color: #ff6c8a; }
+    textarea { resize: vertical; min-height: 70px; font-family: inherit; }
+
+    .submit-btn {
+      background: #ff6c8a; color: white; border: none;
+      border-radius: 8px; padding: 0.7rem 1.5rem;
+      font-weight: 600; cursor: pointer; font-size: 0.9375rem;
+      transition: background 0.2s; margin-top: 0.5rem;
+    }
+    .submit-btn:hover { background: #e0506e; }
+
+    /* ── Validation errors from API ── */
+    #form-errors {
+      background: #2d1a1a; border: 1px solid #6b2222; color: #ff8080;
+      border-radius: 8px; padding: 0.75rem 1rem;
+      font-size: 0.875rem; margin-top: 0.75rem; display: none;
+    }
+    #form-errors ul { margin: 0; padding-left: 1.25rem; }
+
+    /* ── Tables ── */
+    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    th {
+      text-align: left; padding: 0.5rem 0.75rem;
+      color: #8891aa; font-weight: 500;
+      border-bottom: 1px solid #2d3148;
+    }
+    td { padding: 0.625rem 0.75rem; border-bottom: 1px solid #1e2135; }
+
+    .delete-btn {
+      background: transparent; border: 1px solid #6b2222;
+      color: #ff8080; border-radius: 6px; padding: 0.25rem 0.75rem;
+      font-size: 0.8125rem; cursor: pointer;
+    }
+    .delete-btn:hover { background: #2d1a1a; }
+
+    /* ── Toast ── */
+    #toast {
+      position: fixed; bottom: 2rem; right: 2rem;
+      background: #1a2d1a; border: 1px solid #226b22; color: #80ff80;
+      border-radius: 10px; padding: 0.75rem 1.25rem;
+      font-size: 0.9375rem; display: none; z-index: 999;
+    }
+    #toast.error { background: #2d1a1a; border-color: #6b2222; color: #ff8080; }
+
+    .badge {
+      display: inline-block; font-size: 0.75rem; padding: 0.125rem 0.625rem;
+      border-radius: 20px; background: #1a2d1a; color: #80ff80;
+    }
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="nav-logo">⚙️ Admin Panel</div>
+    <a href="/shop" class="nav-btn">← Shop</a>
+    <form th:action="@{/logout}" method="post" style="display:inline;">
+      <button type="submit" class="nav-btn danger">Sign Out</button>
+    </form>
+  </nav>
+
+  <main>
+    <!-- ── Add Product ─────────────────────────────────── -->
+    <div class="section-title">Add New Product</div>
+    <div class="form-grid">
+      <div class="form-group">
+        <label>Product Name *</label>
+        <input type="text" id="p-name" placeholder="e.g. Wireless Keyboard">
+      </div>
+      <div class="form-group">
+        <label>Price ($) *</label>
+        <input type="number" id="p-price" placeholder="0.01" min="0.01" step="0.01">
+      </div>
+      <div class="form-group">
+        <label>Stock Quantity *</label>
+        <input type="number" id="p-stock" placeholder="0" min="0" step="1">
+      </div>
+      <div class="form-group full">
+        <label>Description</label>
+        <textarea id="p-desc" placeholder="Optional product description (max 1000 chars)"></textarea>
+      </div>
+      <div class="form-group full">
+        <button class="submit-btn" onclick="addProduct()">Add Product</button>
+        <div id="form-errors"><ul id="error-list"></ul></div>
+      </div>
+    </div>
+
+    <!-- ── Products Table ─────────────────────────────── -->
+    <div class="section-title">All Products</div>
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Name</th><th>Price</th><th>Stock</th><th>Action</th></tr>
+      </thead>
+      <tbody id="products-body">
+        <tr><td colspan="5" style="color:#8891aa;">Loading...</td></tr>
+      </tbody>
+    </table>
+
+    <!-- ── All Orders ────────────────────────────────── -->
+    <div class="section-title">All Orders</div>
+    <table>
+      <thead>
+        <tr><th>ID</th><th>User</th><th>Product</th><th>Qty</th><th>Total</th><th>Status</th></tr>
+      </thead>
+      <tbody id="orders-body">
+        <tr><td colspan="6" style="color:#8891aa;">Loading...</td></tr>
+      </tbody>
+    </table>
+  </main>
+
+  <div id="toast"></div>
+
+  <script>
+    function getCsrf() {
+      const m = document.cookie.match(/(^| )XSRF-TOKEN=([^;]+)/);
+      return m ? decodeURIComponent(m[2]) : '';
+    }
+
+    async function apiFetch(url, options = {}) {
+      const res = await fetch(url, {
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-XSRF-TOKEN': getCsrf(),
+          ...(options.headers || {})
+        },
+        ...options
+      });
+
+      if (res.status === 401) { window.location.href = '/login'; return null; }
+      if (res.status === 403) {
+        // Non-admin user tried to access this page
+        document.body.innerHTML =
+          '<div style="display:grid;place-items:center;height:100vh;">' +
+          '<div style="text-align:center;">' +
+          '<h1 style="font-size:4rem;color:#ff6c8a;">403</h1>' +
+          '<p style="color:#8891aa;">Access Denied — Admin only</p>' +
+          '<a href="/shop" style="color:#6c8aff;">Back to shop</a></div></div>';
+        return null;
+      }
+      return res;
+    }
+
+    function showToast(msg, error = false) {
+      const t = document.getElementById('toast');
+      t.textContent   = msg;
+      t.className     = error ? 'error' : '';
+      t.style.display = 'block';
+      setTimeout(() => t.style.display = 'none', 3500);
+    }
+
+    function escHtml(s) {
+      return String(s)
+        .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+        .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    // ── Add Product (validates price > 0) ────────────────
+    async function addProduct() {
+      // Clear errors
+      document.getElementById('form-errors').style.display = 'none';
+
+      const body = {
+        name:        document.getElementById('p-name').value.trim(),
+        description: document.getElementById('p-desc').value.trim() || null,
+        price:       parseFloat(document.getElementById('p-price').value),
+        stock:       parseInt(document.getElementById('p-stock').value)
+      };
+
+      const res = await apiFetch('/api/v1/products', {
+        method: 'POST',
+        body: JSON.stringify(body)
+      });
+      if (!res) return;
+
+      if (res.ok) {
+        showToast('Product added ✓');
+        // Clear form
+        ['p-name','p-desc','p-price','p-stock'].forEach(id =>
+          document.getElementById(id).value = '');
+        loadProducts();
+      } else {
+        const data = await res.json();
+        const list = document.getElementById('error-list');
+        list.innerHTML = '';
+        const errs = data.errors || [data.error || 'Unknown error'];
+        errs.forEach(e => {
+          const li = document.createElement('li');
+          li.textContent = e;
+          list.appendChild(li);
+        });
+        document.getElementById('form-errors').style.display = 'block';
+      }
+    }
+
+    // ── Delete Product ────────────────────────────────────
+    async function deleteProduct(id, name) {
+      if (!confirm(`Delete "${name}"? This cannot be undone.`)) return;
+      const res = await apiFetch(`/api/v1/products/${id}`, { method: 'DELETE' });
+      if (!res) return;
+      if (res.ok) { showToast('Product deleted'); loadProducts(); }
+      else        { showToast('Delete failed', true); }
+    }
+
+    // ── Load Products ─────────────────────────────────────
+    async function loadProducts() {
+      const res = await apiFetch('/api/v1/products');
+      if (!res) return;
+      const products = await res.json();
+      const tbody    = document.getElementById('products-body');
+
+      if (!products.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="color:#8891aa;">No products.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = products.map(p => `
+        <tr>
+          <td>#${p.id}</td>
+          <td>${escHtml(p.name)}</td>
+          <td>$${p.price.toFixed(2)}</td>
+          <td>${p.stock}</td>
+          <td>
+            <button class="delete-btn"
+                    onclick="deleteProduct(${p.id}, '${escHtml(p.name)}')">
+              Delete
+            </button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    // ── Load All Orders (admin) ───────────────────────────
+    async function loadOrders() {
+      const res = await apiFetch('/api/v1/orders/all');
+      if (!res) return;
+      const orders = await res.json();
+      const tbody  = document.getElementById('orders-body');
+
+      if (!orders.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="color:#8891aa;">No orders yet.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = orders.map(o => `
+        <tr>
+          <td>#${o.id}</td>
+          <td>${escHtml(o.username)}</td>
+          <td>${escHtml(o.productName)}</td>
+          <td>${o.quantity}</td>
+          <td>$${o.totalPrice.toFixed(2)}</td>
+          <td><span class="badge">${o.status}</span></td>
+        </tr>
+      `).join('');
+    }
+
+    loadProducts();
+    loadOrders();
+  </script>
+</body>
+</html>

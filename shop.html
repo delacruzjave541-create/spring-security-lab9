@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shop — ShopSecure</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #0f1117; color: #e2e8f0;
+      min-height: 100vh;
+    }
+
+    /* ── Nav ── */
+    nav {
+      background: #1a1d27; border-bottom: 1px solid #2d3148;
+      padding: 1rem 2rem; display: flex; align-items: center; gap: 1rem;
+    }
+    .nav-logo { font-size: 1.25rem; font-weight: 700; color: #6c8aff; flex: 1; }
+    .nav-user  { font-size: 0.875rem; color: #8891aa; }
+    .nav-btn {
+      background: #2d3148; border: 1px solid #3d4168; color: #e2e8f0;
+      border-radius: 8px; padding: 0.4rem 1rem; font-size: 0.875rem;
+      cursor: pointer; text-decoration: none;
+    }
+    .nav-btn:hover { background: #3d4168; }
+    .nav-btn.danger { color: #ff8080; border-color: #6b2222; }
+
+    /* ── Layout ── */
+    main { max-width: 1100px; margin: 0 auto; padding: 2rem 1.5rem; }
+    h1 { font-size: 1.5rem; margin-bottom: 1.5rem; }
+
+    /* ── Product Grid ── */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 1rem;
+    }
+
+    .product-card {
+      background: #1a1d27; border: 1px solid #2d3148;
+      border-radius: 12px; padding: 1.25rem;
+      display: flex; flex-direction: column; gap: 0.5rem;
+    }
+
+    .product-name  { font-weight: 600; font-size: 1rem; }
+    .product-price { color: #6c8aff; font-size: 1.25rem; font-weight: 700; }
+    .product-stock { font-size: 0.8125rem; color: #8891aa; }
+
+    .qty-row { display: flex; gap: 0.5rem; margin-top: auto; padding-top: 0.75rem; }
+    .qty-input {
+      width: 60px; background: #0f1117; border: 1px solid #2d3148;
+      border-radius: 8px; color: #e2e8f0; padding: 0.375rem 0.5rem;
+      font-size: 0.875rem; text-align: center;
+    }
+    .order-btn {
+      flex: 1; background: #6c8aff; color: white; border: none;
+      border-radius: 8px; font-size: 0.875rem; font-weight: 600;
+      cursor: pointer; transition: background 0.2s;
+    }
+    .order-btn:hover { background: #5a78f0; }
+
+    /* ── Toast ── */
+    #toast {
+      position: fixed; bottom: 2rem; right: 2rem;
+      background: #1a2d1a; border: 1px solid #226b22; color: #80ff80;
+      border-radius: 10px; padding: 0.75rem 1.25rem;
+      font-size: 0.9375rem; display: none; z-index: 999;
+    }
+    #toast.error { background: #2d1a1a; border-color: #6b2222; color: #ff8080; }
+
+    /* ── Order History ── */
+    #orders-section { margin-top: 3rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th { text-align: left; padding: 0.5rem 0.75rem; color: #8891aa; font-weight: 500;
+         border-bottom: 1px solid #2d3148; }
+    td { padding: 0.625rem 0.75rem; border-bottom: 1px solid #1e2135; }
+    .badge {
+      display: inline-block; font-size: 0.75rem; padding: 0.125rem 0.625rem;
+      border-radius: 20px; background: #1a2d1a; color: #80ff80;
+    }
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="nav-logo">🔒 ShopSecure</div>
+    <span class="nav-user" id="nav-user">Loading...</span>
+    <!-- Thymeleaf shows admin link only to ADMIN role -->
+    <a href="/admin" class="nav-btn" sec:authorize="hasRole('ADMIN')">Admin Panel</a>
+    <!-- CSRF token for logout form -->
+    <form th:action="@{/logout}" method="post" style="display:inline;">
+      <button type="submit" class="nav-btn danger">Sign Out</button>
+    </form>
+  </nav>
+
+  <main>
+    <h1>Products</h1>
+    <div class="grid" id="product-grid">
+      <p style="color:#8891aa;">Loading products...</p>
+    </div>
+
+    <div id="orders-section">
+      <h2 style="margin-bottom:1rem; font-size:1.25rem;">My Orders</h2>
+      <table id="orders-table">
+        <thead>
+          <tr><th>Product</th><th>Qty</th><th>Total</th><th>Status</th><th>Date</th></tr>
+        </thead>
+        <tbody id="orders-body">
+          <tr><td colspan="5" style="color:#8891aa;">Loading...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+
+  <div id="toast"></div>
+
+  <script>
+    // ── Helpers ──────────────────────────────────────────
+
+    // Read CSRF token from the XSRF-TOKEN cookie (set by CookieCsrfTokenRepository)
+    function getCsrf() {
+      const m = document.cookie.match(/(^| )XSRF-TOKEN=([^;]+)/);
+      return m ? decodeURIComponent(m[2]) : '';
+    }
+
+    // Shared fetch wrapper: adds credentials + CSRF header
+    // Intercepts 401 (redirect to login) and 403 (show message)
+    async function apiFetch(url, options = {}) {
+      const res = await fetch(url, {
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-XSRF-TOKEN': getCsrf(),
+          ...(options.headers || {})
+        },
+        ...options
+      });
+
+      if (res.status === 401) {
+        // Session expired or not logged in → redirect to login
+        window.location.href = '/login';
+        return null;
+      }
+
+      if (res.status === 403) {
+        showToast('Access denied. Insufficient permissions.', true);
+        return null;
+      }
+
+      return res;
+    }
+
+    function showToast(msg, error = false) {
+      const t = document.getElementById('toast');
+      t.textContent  = msg;
+      t.className    = error ? 'error' : '';
+      t.style.display = 'block';
+      setTimeout(() => t.style.display = 'none', 3500);
+    }
+
+    // ── Load Current User Info ───────────────────────────
+    async function loadMe() {
+      const res = await apiFetch('/api/v1/auth/me');
+      if (!res) return;
+      const user = await res.json();
+      document.getElementById('nav-user').textContent =
+        `👤 ${user.username} (${user.role.replace('ROLE_', '')})`;
+    }
+
+    // ── Load Products ─────────────────────────────────────
+    async function loadProducts() {
+      const res = await apiFetch('/api/v1/products');
+      if (!res) return;
+      const products = await res.json();
+
+      const grid = document.getElementById('product-grid');
+      if (!products.length) {
+        grid.innerHTML = '<p style="color:#8891aa;">No products available.</p>';
+        return;
+      }
+
+      grid.innerHTML = products.map(p => `
+        <div class="product-card">
+          <div class="product-name">${escHtml(p.name)}</div>
+          <div class="product-price">$${p.price.toFixed(2)}</div>
+          <div class="product-stock">${p.stock} in stock</div>
+          <div class="qty-row">
+            <input type="number" class="qty-input" value="1" min="1" max="${p.stock}"
+                   id="qty-${p.id}">
+            <button class="order-btn" onclick="placeOrder(${p.id})">Buy</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // ── Place Order ───────────────────────────────────────
+    async function placeOrder(productId) {
+      const qty = parseInt(document.getElementById(`qty-${productId}`).value);
+      if (isNaN(qty) || qty < 1) {
+        showToast('Enter a valid quantity.', true);
+        return;
+      }
+
+      const res = await apiFetch('/api/v1/orders', {
+        method: 'POST',
+        body: JSON.stringify({ productId, quantity: qty })
+      });
+      if (!res) return;
+
+      if (res.ok) {
+        showToast('Order placed! ✓');
+        loadProducts();   // refresh stock
+        loadOrders();
+      } else {
+        const err = await res.json();
+        showToast(err.error || 'Order failed.', true);
+      }
+    }
+
+    // ── Load My Orders ────────────────────────────────────
+    async function loadOrders() {
+      const res = await apiFetch('/api/v1/orders/my');
+      if (!res) return;
+      const orders = await res.json();
+      const tbody  = document.getElementById('orders-body');
+
+      if (!orders.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="color:#8891aa;">No orders yet.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = orders.map(o => `
+        <tr>
+          <td>${escHtml(o.productName)}</td>
+          <td>${o.quantity}</td>
+          <td>$${o.totalPrice.toFixed(2)}</td>
+          <td><span class="badge">${o.status}</span></td>
+          <td>${new Date(o.createdAt).toLocaleDateString()}</td>
+        </tr>
+      `).join('');
+    }
+
+    // Prevent XSS
+    function escHtml(s) {
+      return String(s)
+        .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+        .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    // ── Init ──────────────────────────────────────────────
+    loadMe();
+    loadProducts();
+    loadOrders();
+  </script>
+</body>
+</html>
